@@ -1,11 +1,13 @@
 import { AmberCavern } from './cavern.js';
 import { Explorer } from './player.js';
 import { AmberPyrometer } from './pyrometer.js';
+import { KilnSystem } from './kilns.js';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 
 const cavern = new AmberCavern(canvas.width, canvas.height);
+const kilns = new KilnSystem(canvas.width, cavern.floorY);
 const pyrometer = new AmberPyrometer(canvas.width * 0.56, cavern.floorY + 12);
 const explorer = new Explorer(240, cavern.floorY + 28, {
   minX: 46,
@@ -16,8 +18,8 @@ const explorer = new Explorer(240, cavern.floorY + 28, {
 
 const keys = new Set();
 let hoveredId = null;
-let statusMessage = 'Explore the Amber Cavern. Press Space or Click a node to interact.';
-let statusTimer = 4.5;
+let statusMessage = 'Match node colors to the selected Kiln Zone, then Activate Pyrometer!';
+let statusTimer = 5.0;
 
 function setStatus(msg, duration = 2.8) {
   statusMessage = msg;
@@ -45,14 +47,23 @@ function findNearestTarget(x, y, maxDist = 72) {
   return best;
 }
 
+function findClickedKiln(x, y) {
+  for (let i = 0; i < kilns.zones.length; i++) {
+    const z = kilns.zones[i];
+    if (Math.abs(x - z.x) < 50 && y >= z.y - 75 && y <= z.y + 10) {
+      return i;
+    }
+  }
+  return -1;
+}
+
 function handleInteract(target) {
   if (!target) return;
   explorer.triggerInteract();
-  const msg = pyrometer.interact(target.id);
+  const msg = pyrometer.interact(target.id, kilns);
   if (msg) setStatus(msg);
 }
 
-// Keyboard controls (WASD / Arrow keys + Space)
 window.addEventListener('keydown', (e) => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', ' '].includes(e.key)) {
     e.preventDefault();
@@ -67,6 +78,16 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
+  if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) {
+    const idx = Number(e.code.replace('Digit', '')) - 1;
+    kilns.selectZone(idx);
+    setStatus(`Selected ${kilns.activeZone.name} (Needs: ${kilns.activeZone.required.join(' + ')})`);
+    return;
+  }
+  if (e.code === 'KeyC' && !e.repeat) {
+    setStatus(kilns.coolZone(kilns.activeZone.id));
+    return;
+  }
   keys.add(e.code);
 });
 
@@ -74,12 +95,12 @@ window.addEventListener('keyup', (e) => {
   keys.delete(e.code);
 });
 
-// Mouse controls (hover highlight, click-to-interact, click-to-move)
 canvas.addEventListener('mousemove', (e) => {
   const pos = getCanvasCoords(e);
   const target = findNearestTarget(pos.x, pos.y, 44);
+  const kilnIdx = findClickedKiln(pos.x, pos.y);
   hoveredId = target ? target.id : null;
-  canvas.style.cursor = hoveredId ? 'pointer' : 'crosshair';
+  canvas.style.cursor = hoveredId || kilnIdx !== -1 ? 'pointer' : 'crosshair';
 });
 
 canvas.addEventListener('mousedown', (e) => {
@@ -87,9 +108,15 @@ canvas.addEventListener('mousedown', (e) => {
   const target = findNearestTarget(pos.x, pos.y, 44);
   if (target) {
     handleInteract(target);
-  } else {
-    explorer.setMoveTarget(pos.x, pos.y);
+    return;
   }
+  const kilnIdx = findClickedKiln(pos.x, pos.y);
+  if (kilnIdx !== -1) {
+    kilns.selectZone(kilnIdx);
+    setStatus(`Selected ${kilns.activeZone.name} (Needs: ${kilns.activeZone.required.join(' + ')})`);
+    return;
+  }
+  explorer.setMoveTarget(pos.x, pos.y);
 });
 
 function getMovementInput() {
@@ -106,10 +133,10 @@ function drawHUD() {
   const nearest = findNearestTarget(explorer.x, explorer.y - 24, 95);
   if (nearest) {
     ctx.save();
-    ctx.fillStyle = 'rgba(20, 10, 4, 0.8)';
+    ctx.fillStyle = 'rgba(20, 10, 4, 0.85)';
     ctx.strokeStyle = 'rgba(255, 200, 90, 0.65)';
     ctx.lineWidth = 1;
-    const label = `[Space] Toggle ${nearest.label}`;
+    const label = `[Space] ${nearest.label}`;
     ctx.font = '13px "Segoe UI", sans-serif';
     const w = ctx.measureText(label).width + 20;
     const px = explorer.x - w / 2;
@@ -129,11 +156,11 @@ function drawHUD() {
   if (statusTimer > 0 && statusMessage) {
     ctx.save();
     ctx.globalAlpha = Math.min(1, statusTimer);
-    ctx.fillStyle = 'rgba(26, 13, 5, 0.82)';
+    ctx.fillStyle = 'rgba(26, 13, 5, 0.84)';
     ctx.strokeStyle = 'rgba(255, 190, 75, 0.45)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.roundRect(18, 16, 430, 30, 6);
+    ctx.roundRect(18, 16, 480, 30, 6);
     ctx.fill();
     ctx.stroke();
 
@@ -155,11 +182,13 @@ function loop(now) {
   if (statusTimer > 0) statusTimer = Math.max(0, statusTimer - dt);
 
   cavern.update(dt);
+  kilns.update(dt);
   explorer.update(dt, getMovementInput());
   pyrometer.update(dt, time);
 
   cavern.draw(ctx, time);
-  pyrometer.draw(ctx, time, hoveredId);
+  kilns.draw(ctx, time);
+  pyrometer.draw(ctx, time, hoveredId, kilns.activeZone.required);
   explorer.draw(ctx, time);
   drawHUD();
 

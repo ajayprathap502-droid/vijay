@@ -1,11 +1,11 @@
-// Phase 5: Amber-Resin Pyrometer Machine with two connected nodes and distinct colored filaments
+// Phases 5, 6, 9: Amber-Resin Pyrometer with Color Matching & Activation System
+import { FILAMENT_COLORS } from './kilns.js';
 
 export class AmberPyrometer {
   constructor(x, y) {
     this.x = x;
     this.y = y;
 
-    // Two connected nodes with different colored filaments
     this.nodes = [
       {
         id: 'solaris',
@@ -13,8 +13,7 @@ export class AmberPyrometer {
         x: x - 118,
         y: y + 18,
         active: true,
-        color: '#ff5e3a',      // Crimson-orange filament
-        glowColor: 'rgba(255, 94, 58, 0.55)',
+        colorIndex: 0, // crimson
         pulsePhase: 0
       },
       {
@@ -23,37 +22,56 @@ export class AmberPyrometer {
         x: x + 118,
         y: y + 18,
         active: true,
-        color: '#2ef2d0',      // Electric cyan-teal filament
-        glowColor: 'rgba(46, 242, 208, 0.55)',
+        colorIndex: 1, // cyan
         pulsePhase: Math.PI
       }
     ];
 
-    this.heatLevel = 1.0; // Derived from active nodes
+    this.heatLevel = 1.0;
     this.dialAngle = 0;
+    this.activationBurst = 0;
+    this.matchFeedback = null; // { ok: boolean, timer: number }
+  }
+
+  getNodeColor(node) {
+    return FILAMENT_COLORS[node.colorIndex];
+  }
+
+  isColorMatch(requiredPair) {
+    const c0 = this.getNodeColor(this.nodes[0]).id;
+    const c1 = this.getNodeColor(this.nodes[1]).id;
+    return (
+      (c0 === requiredPair[0] && c1 === requiredPair[1]) ||
+      (c0 === requiredPair[1] && c1 === requiredPair[0])
+    );
   }
 
   getInteractiveTargets() {
     return [
-      { id: 'pyrometer', label: 'Amber Pyrometer', x: this.x, y: this.y - 36, radius: 52 },
-      ...this.nodes.map((n) => ({ id: n.id, label: n.label, x: n.x, y: n.y - 18, radius: 34 }))
+      { id: 'pyrometer', label: 'Activate Pyrometer', x: this.x, y: this.y - 36, radius: 52 },
+      ...this.nodes.map((n) => ({ id: n.id, label: `Cycle ${n.label}`, x: n.x, y: n.y - 18, radius: 34 }))
     ];
   }
 
-  interact(targetId) {
+  interact(targetId, kilnSystem) {
     if (targetId === 'pyrometer') {
-      // Toggle both nodes if both are off, otherwise cycle both
-      const anyOn = this.nodes.some((n) => n.active);
-      for (const n of this.nodes) {
-        n.active = !anyOn;
+      const zone = kilnSystem.activeZone;
+      const matched = this.isColorMatch(zone.required);
+      this.matchFeedback = { ok: matched, timer: 1.4 };
+
+      if (matched) {
+        this.activationBurst = 1.6;
+        kilnSystem.activateZone(zone);
+        return `Activated ${zone.name}! Colors matched.`;
       }
-      return anyOn ? 'Pyrometer powered down.' : 'Pyrometer ignited!';
+      return `Mismatch for ${zone.name}! Match ${zone.required.join(' + ')}.`;
     }
 
     const node = this.nodes.find((n) => n.id === targetId);
     if (node) {
-      node.active = !node.active;
-      return `${node.label} ${node.active ? 'energized' : 'dimmed'}.`;
+      node.colorIndex = (node.colorIndex + 1) % FILAMENT_COLORS.length;
+      const c = this.getNodeColor(node);
+      return `${node.label} filament set to ${c.label}.`;
     }
     return null;
   }
@@ -63,18 +81,23 @@ export class AmberPyrometer {
     const targetHeat = activeCount / this.nodes.length;
     this.heatLevel += (targetHeat - this.heatLevel) * Math.min(1, dt * 5);
     this.dialAngle = -0.85 + this.heatLevel * 1.7 + Math.sin(time * 4) * 0.03 * this.heatLevel;
+
+    if (this.activationBurst > 0) {
+      this.activationBurst = Math.max(0, this.activationBurst - dt);
+    }
+    if (this.matchFeedback) {
+      this.matchFeedback.timer -= dt;
+      if (this.matchFeedback.timer <= 0) this.matchFeedback = null;
+    }
   }
 
-  draw(ctx, time, hoveredId = null) {
-    // Draw resin conduits connecting the central pyrometer to both nodes
+  draw(ctx, time, hoveredId = null, requiredPair = null) {
     for (const node of this.nodes) {
       this._drawConduit(ctx, node, time);
     }
 
-    // Draw central amber-resin pyrometer chassis
-    this._drawChassis(ctx, time, hoveredId === 'pyrometer');
+    this._drawChassis(ctx, time, hoveredId === 'pyrometer', requiredPair);
 
-    // Draw each connected node with its colored filament
     for (const node of this.nodes) {
       this._drawNode(ctx, node, time, hoveredId === node.id);
     }
@@ -87,8 +110,8 @@ export class AmberPyrometer {
     const endY = node.y - 12;
     const midX = (startX + endX) * 0.5;
     const midY = Math.max(startY, endY) + 18;
+    const color = this.getNodeColor(node).hex;
 
-    // Outer amber-resin tube
     ctx.strokeStyle = 'rgba(195, 110, 28, 0.72)';
     ctx.lineWidth = 8;
     ctx.lineCap = 'round';
@@ -97,9 +120,8 @@ export class AmberPyrometer {
     ctx.quadraticCurveTo(midX, midY, endX, endY);
     ctx.stroke();
 
-    // Inner glowing filament stream when active
     if (node.active) {
-      ctx.strokeStyle = node.color;
+      ctx.strokeStyle = color;
       ctx.lineWidth = 3;
       ctx.setLineDash([10, 10]);
       ctx.lineDashOffset = -time * 42;
@@ -111,11 +133,37 @@ export class AmberPyrometer {
     }
   }
 
-  _drawChassis(ctx, time, isHovered) {
+  _drawChassis(ctx, time, isHovered, requiredPair) {
     ctx.save();
     ctx.translate(this.x, this.y);
 
-    // Base pedestal
+    // Phase 9: Glowing activation burst
+    if (this.activationBurst > 0) {
+      const r = 70 + (1.6 - this.activationBurst) * 45;
+      const burst = ctx.createRadialGradient(0, -44, 6, 0, -44, r);
+      burst.addColorStop(0, `rgba(255, 235, 130, ${(this.activationBurst * 0.55).toFixed(2)})`);
+      burst.addColorStop(1, 'rgba(255, 160, 30, 0)');
+      ctx.fillStyle = burst;
+      ctx.beginPath();
+      ctx.arc(0, -44, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Match/Mismatch feedback ring
+    if (this.matchFeedback) {
+      ctx.strokeStyle = this.matchFeedback.ok ? '#4dff9b' : '#ff4d4d';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, -44, 42, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (requiredPair && this.isColorMatch(requiredPair)) {
+      ctx.strokeStyle = 'rgba(77, 255, 155, 0.55)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -44, 40, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     ctx.fillStyle = '#3b1e0a';
     ctx.strokeStyle = isHovered ? '#ffe08a' : '#9c5c22';
     ctx.lineWidth = isHovered ? 2.5 : 1.5;
@@ -123,15 +171,6 @@ export class AmberPyrometer {
     ctx.roundRect(-36, -12, 72, 20, 5);
     ctx.fill();
     ctx.stroke();
-
-    // Amber-resin core chamber
-    const coreGlow = ctx.createRadialGradient(0, -44, 4, 0, -44, 56);
-    coreGlow.addColorStop(0, `rgba(255, 185, 65, ${(0.25 + 0.45 * this.heatLevel).toFixed(2)})`);
-    coreGlow.addColorStop(1, 'rgba(255, 140, 20, 0)');
-    ctx.fillStyle = coreGlow;
-    ctx.beginPath();
-    ctx.arc(0, -44, 56, 0, Math.PI * 2);
-    ctx.fill();
 
     const resinGrad = ctx.createLinearGradient(-22, -78, 22, -12);
     resinGrad.addColorStop(0, 'rgba(255, 205, 85, 0.9)');
@@ -145,7 +184,6 @@ export class AmberPyrometer {
     ctx.fill();
     ctx.stroke();
 
-    // Pyrometer gauge dial
     ctx.fillStyle = '#1e1007';
     ctx.strokeStyle = '#d99a42';
     ctx.lineWidth = 2;
@@ -154,7 +192,6 @@ export class AmberPyrometer {
     ctx.fill();
     ctx.stroke();
 
-    // Gauge needle
     ctx.save();
     ctx.translate(0, -46);
     ctx.rotate(this.dialAngle);
@@ -166,7 +203,6 @@ export class AmberPyrometer {
     ctx.stroke();
     ctx.restore();
 
-    // Top brass cap
     ctx.fillStyle = '#9c6324';
     ctx.beginPath();
     ctx.roundRect(-14, -86, 28, 10, 3);
@@ -176,23 +212,22 @@ export class AmberPyrometer {
   }
 
   _drawNode(ctx, node, time, isHovered) {
+    const color = this.getNodeColor(node).hex;
     const pulse = node.active ? 0.8 + 0.2 * Math.sin(time * 4 + node.pulsePhase) : 0.2;
 
     ctx.save();
     ctx.translate(node.x, node.y);
 
-    // Node glow
     if (node.active) {
-      const glow = ctx.createRadialGradient(0, -24, 3, 0, -24, 40 * pulse);
-      glow.addColorStop(0, node.glowColor);
+      const glow = ctx.createRadialGradient(0, -24, 3, 0, -24, 38 * pulse);
+      glow.addColorStop(0, `${color}88`);
       glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(0, -24, 40 * pulse, 0, Math.PI * 2);
+      ctx.arc(0, -24, 38 * pulse, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Node pedestal
     ctx.fillStyle = '#3b1e0a';
     ctx.strokeStyle = isHovered ? '#ffe08a' : '#8a4f1b';
     ctx.lineWidth = isHovered ? 2.5 : 1.5;
@@ -201,7 +236,6 @@ export class AmberPyrometer {
     ctx.fill();
     ctx.stroke();
 
-    // Translucent amber bulb housing
     ctx.fillStyle = 'rgba(235, 145, 45, 0.32)';
     ctx.strokeStyle = isHovered ? '#ffe8a3' : 'rgba(255, 195, 95, 0.65)';
     ctx.lineWidth = 1.5;
@@ -210,8 +244,7 @@ export class AmberPyrometer {
     ctx.fill();
     ctx.stroke();
 
-    // Colored filament coil inside the node
-    ctx.strokeStyle = node.active ? node.color : '#4d3726';
+    ctx.strokeStyle = node.active ? color : '#4d3726';
     ctx.lineWidth = node.active ? 2.6 : 1.8;
     ctx.beginPath();
     ctx.moveTo(-6, -16);
