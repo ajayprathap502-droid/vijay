@@ -2,6 +2,7 @@ import { AmberCavern } from './cavern.js';
 import { Explorer } from './player.js';
 import { AmberPyrometer } from './pyrometer.js';
 import { KilnSystem } from './kilns.js';
+import { ResinDripSystem } from './hazards.js';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
@@ -13,7 +14,8 @@ const nextLevelBtn = document.getElementById('nextLevelBtn');
 const cavern = new AmberCavern(canvas.width, canvas.height);
 let currentLevel = 1;
 let kilns = new KilnSystem(canvas.width, cavern.floorY, currentLevel);
-const pyrometer = new AmberPyrometer(canvas.width * 0.56, cavern.floorY + 12);
+const pyrometer = new AmberPyrometer(canvas.width * 0.56, cavern.floorY + 12, currentLevel);
+const hazards = new ResinDripSystem(canvas.width, cavern.floorY);
 const explorer = new Explorer(240, cavern.floorY + 28, {
   minX: 46,
   maxX: canvas.width - 46,
@@ -30,9 +32,10 @@ let statusTimer = 5.0;
 nextLevelBtn.addEventListener('click', () => {
   currentLevel += 1;
   kilns = new KilnSystem(canvas.width, cavern.floorY, currentLevel);
+  pyrometer.setLevel(currentLevel);
   levelComplete = false;
   victoryOverlay.classList.add('hidden');
-  setStatus(`Level ${currentLevel}: Regulate all Kiln Zones!`, 4.0);
+  setStatus(`Level ${currentLevel}: 3-Node Pyrometer & Falling Resin Drips!`, 4.5);
 });
 
 function setStatus(msg, duration = 2.8) {
@@ -101,10 +104,12 @@ window.addEventListener('keydown', (e) => {
     }
     return;
   }
-  if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) {
+  if (['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) {
     const idx = Number(e.code.replace('Digit', '')) - 1;
-    kilns.selectZone(idx);
-    setStatus(`Selected ${kilns.activeZone.name} (Needs: ${kilns.activeZone.required.join(' + ')})`);
+    if (idx < kilns.zones.length) {
+      kilns.selectZone(idx);
+      setStatus(`Selected ${kilns.activeZone.name} (Needs: ${kilns.activeZone.required.join(' + ')})`);
+    }
     return;
   }
   if (e.code === 'KeyC' && !e.repeat) {
@@ -214,6 +219,11 @@ function loop(now) {
   explorer.update(dt, getMovementInput());
   pyrometer.update(dt, time);
 
+  if (hazards.update(dt, currentLevel >= 2 && !levelComplete, explorer)) {
+    explorer.x = 120;
+    setStatus('Ouch! Hit by falling amber-resin drip!', 2.2);
+  }
+
   if (!levelComplete && kilns.isAllRegulated()) {
     levelComplete = true;
     victoryTitle.textContent = `Level ${currentLevel} Complete!`;
@@ -225,6 +235,7 @@ function loop(now) {
   kilns.draw(ctx, time);
   pyrometer.draw(ctx, time, hoveredId, kilns.activeZone.required);
   explorer.draw(ctx, time);
+  hazards.draw(ctx);
   drawHUD();
 
   requestAnimationFrame(loop);

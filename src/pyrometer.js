@@ -2,30 +2,13 @@
 import { FILAMENT_COLORS } from './kilns.js';
 
 export class AmberPyrometer {
-  constructor(x, y) {
+  constructor(x, y, level = 1) {
     this.x = x;
     this.y = y;
+    this.level = level;
+    this.activationCount = 0;
 
-    this.nodes = [
-      {
-        id: 'solaris',
-        label: 'Solaris Node',
-        x: x - 118,
-        y: y + 18,
-        active: true,
-        colorIndex: 0, // crimson
-        pulsePhase: 0
-      },
-      {
-        id: 'aether',
-        label: 'Aether Node',
-        x: x + 118,
-        y: y + 18,
-        active: true,
-        colorIndex: 1, // cyan
-        pulsePhase: Math.PI
-      }
-    ];
+    this.nodes = this._createNodes(level);
 
     this.heatLevel = 1.0;
     this.dialAngle = 0;
@@ -33,17 +16,56 @@ export class AmberPyrometer {
     this.matchFeedback = null; // { ok: boolean, timer: number }
   }
 
+  _createNodes(level) {
+    const base = [
+      {
+        id: 'solaris',
+        label: 'Solaris Node',
+        x: this.x - 118,
+        y: this.y + 18,
+        active: true,
+        colorIndex: 0,
+        pulsePhase: 0
+      },
+      {
+        id: 'aether',
+        label: 'Aether Node',
+        x: this.x + 118,
+        y: this.y + 18,
+        active: true,
+        colorIndex: 1,
+        pulsePhase: Math.PI
+      }
+    ];
+    if (level >= 2) {
+      base.push({
+        id: 'prism',
+        label: 'Prism Node',
+        x: this.x,
+        y: this.y + 42,
+        active: true,
+        colorIndex: 2,
+        pulsePhase: Math.PI * 0.5
+      });
+    }
+    return base;
+  }
+
+  setLevel(level) {
+    this.level = level;
+    this.activationCount = 0;
+    this.nodes = this._createNodes(level);
+  }
+
   getNodeColor(node) {
     return FILAMENT_COLORS[node.colorIndex];
   }
 
   isColorMatch(requiredPair) {
-    const c0 = this.getNodeColor(this.nodes[0]).id;
-    const c1 = this.getNodeColor(this.nodes[1]).id;
-    return (
-      (c0 === requiredPair[0] && c1 === requiredPair[1]) ||
-      (c0 === requiredPair[1] && c1 === requiredPair[0])
-    );
+    const selected = this.nodes.map((n) => this.getNodeColor(n).id).sort();
+    const required = [...requiredPair].sort();
+    if (selected.length !== required.length) return false;
+    return selected.every((val, idx) => val === required[idx]);
   }
 
   getInteractiveTargets() {
@@ -61,7 +83,12 @@ export class AmberPyrometer {
 
       if (matched) {
         this.activationBurst = 1.6;
+        this.activationCount += 1;
         kilnSystem.activateZone(zone);
+        if (this.activationCount % 3 === 0) {
+          kilnSystem.reverseAllBelts();
+          return `Activated ${zone.name}! WARNING: Conveyor directions reversed!`;
+        }
         return `Activated ${zone.name}! Colors matched.`;
       }
       return `Mismatch for ${zone.name}! Match ${zone.required.join(' + ')}.`;

@@ -18,51 +18,111 @@ export class KilnSystem {
     this.level = level;
     this.score = 0;
 
-    // Phase 11 & 12: Level 1 introductory kiln zones with fragile cores & safe temp ranges
-    this.zones = [
-      {
-        id: 'hearth',
-        name: 'Solar Hearth',
-        x: 175,
-        y: floorY - 6,
-        required: level === 1 ? ['crimson', 'gold'] : ['violet', 'gold'],
-        temp: 340,
-        safeMin: 300,
-        safeMax: 650,
-        maxSafeTemp: 850,
-        coreIntegrity: 100,
-        activated: false,
-        glowTimer: 0
-      },
-      {
-        id: 'forge',
-        name: 'Aether Forge',
-        x: 480,
-        y: floorY - 6,
-        required: level === 1 ? ['cyan', 'violet'] : ['crimson', 'cyan'],
-        temp: 320,
-        safeMin: 300,
-        safeMax: 650,
-        maxSafeTemp: 850,
-        coreIntegrity: 100,
-        activated: false,
-        glowTimer: 0
-      },
-      {
-        id: 'crucible',
-        name: 'Prism Crucible',
-        x: 785,
-        y: floorY - 6,
-        required: level === 1 ? ['crimson', 'cyan'] : ['gold', 'cyan'],
-        temp: 310,
-        safeMin: 300,
-        safeMax: 650,
-        maxSafeTemp: 850,
-        coreIntegrity: 100,
-        activated: false,
-        glowTimer: 0
-      }
-    ];
+    // Phase 11, 12, 16: Level 1 (3 kilns, 2-color) vs Level 2 (4 kilns, 3-color)
+    this.zones =
+      level === 1
+        ? [
+            {
+              id: 'hearth',
+              name: 'Solar Hearth',
+              x: 175,
+              y: floorY - 6,
+              required: ['crimson', 'gold'],
+              temp: 340,
+              safeMin: 300,
+              safeMax: 650,
+              maxSafeTemp: 850,
+              coreIntegrity: 100,
+              activated: false,
+              glowTimer: 0
+            },
+            {
+              id: 'forge',
+              name: 'Aether Forge',
+              x: 480,
+              y: floorY - 6,
+              required: ['cyan', 'violet'],
+              temp: 320,
+              safeMin: 300,
+              safeMax: 650,
+              maxSafeTemp: 850,
+              coreIntegrity: 100,
+              activated: false,
+              glowTimer: 0
+            },
+            {
+              id: 'crucible',
+              name: 'Prism Crucible',
+              x: 785,
+              y: floorY - 6,
+              required: ['crimson', 'cyan'],
+              temp: 310,
+              safeMin: 300,
+              safeMax: 650,
+              maxSafeTemp: 850,
+              coreIntegrity: 100,
+              activated: false,
+              glowTimer: 0
+            }
+          ]
+        : [
+            {
+              id: 'hearth',
+              name: 'Solar Hearth',
+              x: 135,
+              y: floorY - 6,
+              required: ['crimson', 'gold', 'cyan'],
+              temp: 360,
+              safeMin: 300,
+              safeMax: 650,
+              maxSafeTemp: 850,
+              coreIntegrity: 100,
+              activated: false,
+              glowTimer: 0
+            },
+            {
+              id: 'forge',
+              name: 'Aether Forge',
+              x: 365,
+              y: floorY - 6,
+              required: ['cyan', 'violet', 'gold'],
+              temp: 350,
+              safeMin: 300,
+              safeMax: 650,
+              maxSafeTemp: 850,
+              coreIntegrity: 100,
+              activated: false,
+              glowTimer: 0
+            },
+            {
+              id: 'crucible',
+              name: 'Prism Crucible',
+              x: 595,
+              y: floorY - 6,
+              required: ['crimson', 'violet', 'cyan'],
+              temp: 340,
+              safeMin: 300,
+              safeMax: 650,
+              maxSafeTemp: 850,
+              coreIntegrity: 100,
+              activated: false,
+              glowTimer: 0
+            },
+            {
+              id: 'vault',
+              name: 'Obsidian Vault',
+              x: 825,
+              y: floorY - 6,
+              required: ['gold', 'violet', 'crimson'],
+              temp: 370,
+              safeMin: 300,
+              safeMax: 650,
+              maxSafeTemp: 850,
+              coreIntegrity: 100,
+              activated: false,
+              glowTimer: 0
+            }
+          ];
 
     this.selectedZoneIndex = 0;
 
@@ -112,6 +172,12 @@ export class KilnSystem {
     return `Conveyor ${belt.dir > 0 ? '→' : '←'} (${belt.speed > 50 ? 'Fast' : 'Normal'})`;
   }
 
+  reverseAllBelts() {
+    for (const belt of this.belts) {
+      belt.dir *= -1;
+    }
+  }
+
   isAllRegulated() {
     return this.zones.every(
       (z) => z.activated && z.temp >= z.safeMin && z.temp <= z.safeMax && z.coreIntegrity > 0
@@ -124,8 +190,9 @@ export class KilnSystem {
       if (z.glowTimer > 0) z.glowTimer = Math.max(0, z.glowTimer - dt);
 
       const isSelected = i === this.selectedZoneIndex;
+      const heatRate = this.level >= 2 ? 1.55 : 1.0;
       if (isSelected || z.activated) {
-        z.temp += (z.activated ? 18 : 12) * dt;
+        z.temp += (z.activated ? 18 : 12) * heatRate * dt;
       } else {
         z.temp = Math.max(260, z.temp - 14 * dt);
       }
@@ -187,11 +254,12 @@ export class KilnSystem {
     ctx.stroke();
 
     // Required filament colors
-    for (let i = 0; i < 2; i++) {
-      const cx = i === 0 ? -16 : 16;
+    const count = zone.required.length;
+    for (let i = 0; i < count; i++) {
+      const cx = count === 2 ? (i === 0 ? -16 : 16) : (i - 1) * 20;
       ctx.fillStyle = getColorHex(zone.required[i]);
       ctx.beginPath();
-      ctx.arc(cx, -46, 7, 0, Math.PI * 2);
+      ctx.arc(cx, -46, 6.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#1b0c04';
       ctx.lineWidth = 1.5;
