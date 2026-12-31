@@ -3,16 +3,27 @@ import { Explorer } from './player.js';
 import { AmberPyrometer } from './pyrometer.js';
 import { KilnSystem } from './kilns.js';
 import { ResinDripSystem } from './hazards.js';
+import { sfx } from './audio.js';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
+const mainMenuOverlay = document.getElementById('mainMenuOverlay');
+const playBtn = document.getElementById('playBtn');
+const instructionsBtn = document.getElementById('instructionsBtn');
+const instructionsBox = document.getElementById('instructionsBox');
+const level1Btn = document.getElementById('level1Btn');
+const level2Btn = document.getElementById('level2Btn');
+
 const victoryOverlay = document.getElementById('victoryOverlay');
 const victoryTitle = document.getElementById('victoryTitle');
 const victoryStats = document.getElementById('victoryStats');
 const nextLevelBtn = document.getElementById('nextLevelBtn');
+const restartBtn = document.getElementById('restartBtn');
+const mainMenuBtn = document.getElementById('mainMenuBtn');
 
 const cavern = new AmberCavern(canvas.width, canvas.height);
 let currentLevel = 1;
+let gameStarted = false;
 let kilns = new KilnSystem(canvas.width, cavern.floorY, currentLevel);
 const pyrometer = new AmberPyrometer(canvas.width * 0.56, cavern.floorY + 12, currentLevel);
 const hazards = new ResinDripSystem(canvas.width, cavern.floorY);
@@ -26,16 +37,49 @@ const explorer = new Explorer(240, cavern.floorY + 28, {
 const keys = new Set();
 let hoveredId = null;
 let levelComplete = false;
-let statusMessage = 'Level 1: Match node colors to each Kiln Zone, then Activate Pyrometer!';
+let gameOver = false;
+let statusMessage = 'Match node colors to each Kiln Zone, then Activate Pyrometer!';
 let statusTimer = 5.0;
 
-nextLevelBtn.addEventListener('click', () => {
-  currentLevel += 1;
+function startLevel(level) {
+  currentLevel = level;
   kilns = new KilnSystem(canvas.width, cavern.floorY, currentLevel);
   pyrometer.setLevel(currentLevel);
+  hazards.drips = [];
+  explorer.x = 240;
+  explorer.y = cavern.floorY + 28;
   levelComplete = false;
+  gameOver = false;
+  gameStarted = true;
+  mainMenuOverlay.classList.add('hidden');
   victoryOverlay.classList.add('hidden');
-  setStatus(`Level ${currentLevel}: 3-Node Pyrometer & Falling Resin Drips!`, 4.5);
+  setStatus(
+    currentLevel === 1
+      ? 'Level 1: Match node colors to each Kiln Zone, then Activate Pyrometer!'
+      : 'Level 2: 3-Node Pyrometer & Falling Resin Drips!',
+    4.5
+  );
+}
+
+playBtn.addEventListener('click', () => startLevel(currentLevel));
+instructionsBtn.addEventListener('click', () => instructionsBox.classList.toggle('hidden'));
+level1Btn.addEventListener('click', () => {
+  currentLevel = 1;
+  level1Btn.classList.add('active');
+  level2Btn.classList.remove('active');
+});
+level2Btn.addEventListener('click', () => {
+  currentLevel = 2;
+  level2Btn.classList.add('active');
+  level1Btn.classList.remove('active');
+});
+
+nextLevelBtn.addEventListener('click', () => startLevel(currentLevel + 1));
+restartBtn.addEventListener('click', () => startLevel(currentLevel));
+mainMenuBtn.addEventListener('click', () => {
+  gameStarted = false;
+  victoryOverlay.classList.add('hidden');
+  mainMenuOverlay.classList.remove('hidden');
 });
 
 function setStatus(msg, duration = 2.8) {
@@ -84,10 +128,14 @@ function findClickedBelt(x, y) {
 }
 
 function handleInteract(target) {
-  if (!target) return;
+  if (!target || !gameStarted || levelComplete || gameOver) return;
   explorer.triggerInteract();
   const msg = pyrometer.interact(target.id, kilns);
-  if (msg) setStatus(msg);
+  if (msg) {
+    setStatus(msg);
+    if (msg.startsWith('Activated')) sfx.playActivate();
+    else if (msg.startsWith('Mismatch')) sfx.playMismatch();
+  }
 }
 
 window.addEventListener('keydown', (e) => {
@@ -113,6 +161,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (e.code === 'KeyC' && !e.repeat) {
+    sfx.playVent();
     setStatus(kilns.coolZone(kilns.activeZone.id));
     return;
   }
@@ -146,6 +195,7 @@ canvas.addEventListener('mousedown', (e) => {
   }
   const beltId = findClickedBelt(pos.x, pos.y);
   if (beltId) {
+    sfx.playConveyor();
     setStatus(kilns.interactBelt(beltId));
     return;
   }
@@ -163,8 +213,32 @@ function getMovementInput() {
 }
 
 function drawHUD() {
+  // Phase 21: Top HUD bar (Level, Score, Active Temp, Activations, Fragile Cores)
+  ctx.save();
+  ctx.fillStyle = 'rgba(20, 10, 4, 0.86)';
+  ctx.strokeStyle = 'rgba(255, 190, 75, 0.45)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(14, 12, canvas.width - 28, 34, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#ffe08a';
+  ctx.font = '12px "Segoe UI", sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  const coreSummary = kilns.zones
+    .map((z) => `${z.name.split(' ')[0]}:${Math.round(z.coreIntegrity)}%`)
+    .join('  ');
+  ctx.fillText(
+    `Lv.${currentLevel}   Score: ${Math.round(kilns.score)}   Active Temp: ${Math.round(kilns.activeZone.temp)}°C   Activations: ${pyrometer.activationCount}   |   Cores: ${coreSummary}`,
+    26,
+    29
+  );
+  ctx.restore();
+
   const nearest = findNearestTarget(explorer.x, explorer.y - 24, 95);
-  if (nearest) {
+  if (nearest && gameStarted) {
     ctx.save();
     ctx.fillStyle = 'rgba(20, 10, 4, 0.85)';
     ctx.strokeStyle = 'rgba(255, 200, 90, 0.65)';
@@ -186,22 +260,22 @@ function drawHUD() {
     ctx.restore();
   }
 
-  if (statusTimer > 0 && statusMessage) {
+  if (statusTimer > 0 && statusMessage && gameStarted) {
     ctx.save();
     ctx.globalAlpha = Math.min(1, statusTimer);
     ctx.fillStyle = 'rgba(26, 13, 5, 0.84)';
     ctx.strokeStyle = 'rgba(255, 190, 75, 0.45)';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.roundRect(18, 16, 480, 30, 6);
+    ctx.roundRect(14, 52, 500, 28, 6);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#ffd98a';
-    ctx.font = '13px "Segoe UI", sans-serif';
+    ctx.font = '12.5px "Segoe UI", sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(statusMessage, 30, 31);
+    ctx.fillText(statusMessage, 26, 66);
     ctx.restore();
   }
 }
@@ -215,20 +289,32 @@ function loop(now) {
   if (statusTimer > 0) statusTimer = Math.max(0, statusTimer - dt);
 
   cavern.update(dt);
-  kilns.update(dt);
-  explorer.update(dt, getMovementInput());
-  pyrometer.update(dt, time);
+  if (gameStarted && !levelComplete && !gameOver) {
+    kilns.update(dt);
+    explorer.update(dt, getMovementInput());
+    pyrometer.update(dt, time);
 
-  if (hazards.update(dt, currentLevel >= 2 && !levelComplete, explorer)) {
-    explorer.x = 120;
-    setStatus('Ouch! Hit by falling amber-resin drip!', 2.2);
-  }
+    if (hazards.update(dt, currentLevel >= 2, explorer)) {
+      sfx.playHit();
+      explorer.x = 120;
+      setStatus('Ouch! Hit by falling amber-resin drip!', 2.2);
+    }
 
-  if (!levelComplete && kilns.isAllRegulated()) {
-    levelComplete = true;
-    victoryTitle.textContent = `Level ${currentLevel} Complete!`;
-    victoryStats.textContent = `All kiln zones regulated! Score: ${Math.round(kilns.score)}`;
-    victoryOverlay.classList.remove('hidden');
+    if (kilns.isAllRegulated()) {
+      levelComplete = true;
+      sfx.playVictory();
+      victoryTitle.textContent = `Level ${currentLevel} Complete!`;
+      victoryStats.textContent = `All kiln zones regulated! Score: ${Math.round(kilns.score)}`;
+      nextLevelBtn.style.display = currentLevel >= 2 ? 'none' : 'inline-block';
+      victoryOverlay.classList.remove('hidden');
+    } else if (kilns.zones.some((z) => z.coreIntegrity <= 20)) {
+      gameOver = true;
+      sfx.playMismatch();
+      victoryTitle.textContent = 'Game Over — Core Overheated!';
+      victoryStats.textContent = `A fragile amber core was damaged. Score: ${Math.round(kilns.score)}`;
+      nextLevelBtn.style.display = 'none';
+      victoryOverlay.classList.remove('hidden');
+    }
   }
 
   cavern.draw(ctx, time);

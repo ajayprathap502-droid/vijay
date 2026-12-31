@@ -18,11 +18,40 @@
 
     <main class="canvas-wrap">
       <canvas id="gameCanvas" width="960" height="540"></canvas>
+
+      <!-- Main Menu Overlay -->
+      <div id="mainMenuOverlay" class="menu-overlay">
+        <div class="menu-card">
+          <h2 class="menu-title">AMBER PYROMETER</h2>
+          <p class="menu-subtitle">Regulate the fossilized kilns & protect the fragile amber cores.</p>
+          <div class="menu-buttons">
+            <button id="playBtn" class="btn-primary" type="button">Play</button>
+            <button id="instructionsBtn" class="btn-secondary" type="button">Instructions</button>
+          </div>
+          <div class="level-select">
+            <span>Select Level:</span>
+            <button id="level1Btn" class="btn-level active" type="button">Level 1</button>
+            <button id="level2Btn" class="btn-level" type="button">Level 2</button>
+          </div>
+          <div id="instructionsBox" class="instructions-box hidden">
+            <p><strong>Move:</strong> WASD / Arrow Keys or Click floor</p>
+            <p><strong>Match Colors:</strong> Click Pyrometer Nodes or press Space nearby</p>
+            <p><strong>Select & Cool Kiln:</strong> Click Kiln (or 1-4) & press <strong>C</strong> to vent heat</p>
+            <p><strong>Conveyors:</strong> Click belts to reverse/boost amber flow</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- Victory / Game Over Overlay -->
       <div id="victoryOverlay" class="victory-overlay hidden">
         <div class="victory-card">
           <h2 id="victoryTitle">Level 1 Complete!</h2>
           <p id="victoryStats">All kiln zones regulated and fragile amber cores protected.</p>
-          <button id="nextLevelBtn" type="button">Next Level</button>
+          <div class="menu-buttons">
+            <button id="nextLevelBtn" class="btn-primary" type="button">Next Level</button>
+            <button id="restartBtn" class="btn-secondary" type="button">Restart</button>
+            <button id="mainMenuBtn" class="btn-secondary" type="button">Main Menu</button>
+          </div>
         </div>
       </div>
     </main>
