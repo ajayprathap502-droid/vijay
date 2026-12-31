@@ -1,4 +1,4 @@
-// Phases 7, 8, 10: Kiln Zones, Temperature System, and Conveyor Belts
+// Phases 7, 8, 10, 11, 12, 13, 14: Kiln Zones, Fragile Cores, Temperature Control, and Interactive Conveyor Belts
 
 export const FILAMENT_COLORS = [
   { id: 'crimson', label: 'Crimson', hex: '#ff5e3a' },
@@ -12,20 +12,25 @@ export function getColorHex(id) {
 }
 
 export class KilnSystem {
-  constructor(width, floorY) {
+  constructor(width, floorY, level = 1) {
     this.width = width;
     this.floorY = floorY;
+    this.level = level;
+    this.score = 0;
 
-    // Phase 7 & 8: Multiple kiln zones with required filament color pairs & temperature indicators
+    // Phase 11 & 12: Level 1 introductory kiln zones with fragile cores & safe temp ranges
     this.zones = [
       {
         id: 'hearth',
         name: 'Solar Hearth',
         x: 175,
         y: floorY - 6,
-        required: ['crimson', 'gold'],
-        temp: 320,
+        required: level === 1 ? ['crimson', 'gold'] : ['violet', 'gold'],
+        temp: 340,
+        safeMin: 300,
+        safeMax: 650,
         maxSafeTemp: 850,
+        coreIntegrity: 100,
         activated: false,
         glowTimer: 0
       },
@@ -34,9 +39,12 @@ export class KilnSystem {
         name: 'Aether Forge',
         x: 480,
         y: floorY - 6,
-        required: ['cyan', 'violet'],
-        temp: 280,
+        required: level === 1 ? ['cyan', 'violet'] : ['crimson', 'cyan'],
+        temp: 320,
+        safeMin: 300,
+        safeMax: 650,
         maxSafeTemp: 850,
+        coreIntegrity: 100,
         activated: false,
         glowTimer: 0
       },
@@ -45,9 +53,12 @@ export class KilnSystem {
         name: 'Prism Crucible',
         x: 785,
         y: floorY - 6,
-        required: ['crimson', 'cyan'],
-        temp: 300,
+        required: level === 1 ? ['crimson', 'cyan'] : ['gold', 'cyan'],
+        temp: 310,
+        safeMin: 300,
+        safeMax: 650,
         maxSafeTemp: 850,
+        coreIntegrity: 100,
         activated: false,
         glowTimer: 0
       }
@@ -55,10 +66,10 @@ export class KilnSystem {
 
     this.selectedZoneIndex = 0;
 
-    // Phase 10: Moving conveyor belts around the kiln zones
+    // Phase 10 & 14: Interactive conveyor belts transporting amber between kiln zones
     this.belts = [
-      { x: 60, y: floorY + 34, w: 360, dir: 1, speed: 46 },
-      { x: 540, y: floorY + 34, w: 360, dir: -1, speed: 46 }
+      { id: 'belt-left', x: 60, y: floorY + 34, w: 360, dir: 1, speed: 48, boosted: false },
+      { id: 'belt-right', x: 540, y: floorY + 34, w: 360, dir: -1, speed: 48, boosted: false }
     ];
 
     this.amberItems = [
@@ -82,36 +93,55 @@ export class KilnSystem {
 
   coolZone(zoneId) {
     const z = this.zones.find((item) => item.id === zoneId) || this.activeZone;
-    z.temp = Math.max(220, z.temp - 180);
-    return `${z.name} vented! Temp cooled to ${Math.round(z.temp)}°C.`;
+    z.temp = Math.max(240, z.temp - 170);
+    return `${z.name} vented! Temp: ${Math.round(z.temp)}°C.`;
   }
 
   activateZone(zone) {
     zone.activated = true;
     zone.glowTimer = 2.4;
-    zone.temp = Math.min(zone.maxSafeTemp - 60, zone.temp + 140);
+    zone.temp = Math.min(zone.safeMax - 40, zone.temp + 110);
+    this.score += 100;
+  }
+
+  interactBelt(beltId) {
+    const belt = this.belts.find((b) => b.id === beltId);
+    if (!belt) return null;
+    belt.dir *= -1;
+    belt.speed = belt.speed === 48 ? 82 : 48;
+    return `Conveyor ${belt.dir > 0 ? '→' : '←'} (${belt.speed > 50 ? 'Fast' : 'Normal'})`;
+  }
+
+  isAllRegulated() {
+    return this.zones.every(
+      (z) => z.activated && z.temp >= z.safeMin && z.temp <= z.safeMax && z.coreIntegrity > 0
+    );
   }
 
   update(dt) {
-    // Update kiln temperatures & prevent fragile core melt
     for (let i = 0; i < this.zones.length; i++) {
       const z = this.zones[i];
       if (z.glowTimer > 0) z.glowTimer = Math.max(0, z.glowTimer - dt);
 
       const isSelected = i === this.selectedZoneIndex;
       if (isSelected || z.activated) {
-        z.temp += (z.activated ? 26 : 16) * dt;
+        z.temp += (z.activated ? 18 : 12) * dt;
       } else {
-        z.temp = Math.max(240, z.temp - 18 * dt);
+        z.temp = Math.max(260, z.temp - 14 * dt);
       }
 
-      // Safety cap to prevent melting fragile cores
+      // Phase 12 & 13: Fragile core protection & safe temperature rewards
+      if (z.temp > z.safeMax) {
+        z.coreIntegrity = Math.max(20, z.coreIntegrity - 12 * dt);
+      } else if (z.activated && z.temp >= z.safeMin && z.temp <= z.safeMax) {
+        this.score += 5 * dt;
+      }
+
       if (z.temp >= z.maxSafeTemp) {
         z.temp = z.maxSafeTemp - 90;
       }
     }
 
-    // Move amber materials along conveyor belts
     for (const item of this.amberItems) {
       const belt = this.belts[item.beltIndex];
       item.offset += belt.dir * belt.speed * dt;
@@ -156,23 +186,37 @@ export class KilnSystem {
     ctx.fill();
     ctx.stroke();
 
+    // Required filament colors
     for (let i = 0; i < 2; i++) {
       const cx = i === 0 ? -16 : 16;
-      const colorHex = getColorHex(zone.required[i]);
-      ctx.fillStyle = colorHex;
+      ctx.fillStyle = getColorHex(zone.required[i]);
       ctx.beginPath();
-      ctx.arc(cx, -44, 7, 0, Math.PI * 2);
+      ctx.arc(cx, -46, 7, 0, Math.PI * 2);
       ctx.fill();
       ctx.strokeStyle = '#1b0c04';
       ctx.lineWidth = 1.5;
       ctx.stroke();
     }
 
+    // Fragile amber core inside kiln
+    const coreColor = zone.temp > zone.safeMax ? '#ff4d4d' : '#62f2ff';
+    ctx.fillStyle = coreColor;
+    ctx.beginPath();
+    ctx.arc(0, -46, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Temperature gauge with safe range marker
     const ratio = Math.min(1, zone.temp / zone.maxSafeTemp);
+    const safeStart = zone.safeMin / zone.maxSafeTemp;
+    const safeEnd = zone.safeMax / zone.maxSafeTemp;
     const barW = 72;
+
     ctx.fillStyle = '#160a03';
     ctx.fillRect(-barW / 2, -24, barW, 8);
-    ctx.fillStyle = ratio > 0.8 ? '#ff4d36' : ratio > 0.55 ? '#ffaa33' : '#4de0b8';
+    ctx.fillStyle = 'rgba(77, 224, 184, 0.25)';
+    ctx.fillRect(-barW / 2 + barW * safeStart, -24, barW * (safeEnd - safeStart), 8);
+
+    ctx.fillStyle = zone.temp > zone.safeMax ? '#ff4d36' : zone.temp >= zone.safeMin ? '#4de0b8' : '#ffaa33';
     ctx.fillRect(-barW / 2, -24, barW * ratio, 8);
 
     ctx.fillStyle = '#f5d28c';

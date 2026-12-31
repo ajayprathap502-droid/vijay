@@ -5,9 +5,14 @@ import { KilnSystem } from './kilns.js';
 
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
+const victoryOverlay = document.getElementById('victoryOverlay');
+const victoryTitle = document.getElementById('victoryTitle');
+const victoryStats = document.getElementById('victoryStats');
+const nextLevelBtn = document.getElementById('nextLevelBtn');
 
 const cavern = new AmberCavern(canvas.width, canvas.height);
-const kilns = new KilnSystem(canvas.width, cavern.floorY);
+let currentLevel = 1;
+let kilns = new KilnSystem(canvas.width, cavern.floorY, currentLevel);
 const pyrometer = new AmberPyrometer(canvas.width * 0.56, cavern.floorY + 12);
 const explorer = new Explorer(240, cavern.floorY + 28, {
   minX: 46,
@@ -18,8 +23,17 @@ const explorer = new Explorer(240, cavern.floorY + 28, {
 
 const keys = new Set();
 let hoveredId = null;
-let statusMessage = 'Match node colors to the selected Kiln Zone, then Activate Pyrometer!';
+let levelComplete = false;
+let statusMessage = 'Level 1: Match node colors to each Kiln Zone, then Activate Pyrometer!';
 let statusTimer = 5.0;
+
+nextLevelBtn.addEventListener('click', () => {
+  currentLevel += 1;
+  kilns = new KilnSystem(canvas.width, cavern.floorY, currentLevel);
+  levelComplete = false;
+  victoryOverlay.classList.add('hidden');
+  setStatus(`Level ${currentLevel}: Regulate all Kiln Zones!`, 4.0);
+});
 
 function setStatus(msg, duration = 2.8) {
   statusMessage = msg;
@@ -55,6 +69,15 @@ function findClickedKiln(x, y) {
     }
   }
   return -1;
+}
+
+function findClickedBelt(x, y) {
+  for (const b of kilns.belts) {
+    if (x >= b.x && x <= b.x + b.w && y >= b.y - 10 && y <= b.y + 24) {
+      return b.id;
+    }
+  }
+  return null;
 }
 
 function handleInteract(target) {
@@ -114,6 +137,11 @@ canvas.addEventListener('mousedown', (e) => {
   if (kilnIdx !== -1) {
     kilns.selectZone(kilnIdx);
     setStatus(`Selected ${kilns.activeZone.name} (Needs: ${kilns.activeZone.required.join(' + ')})`);
+    return;
+  }
+  const beltId = findClickedBelt(pos.x, pos.y);
+  if (beltId) {
+    setStatus(kilns.interactBelt(beltId));
     return;
   }
   explorer.setMoveTarget(pos.x, pos.y);
@@ -185,6 +213,13 @@ function loop(now) {
   kilns.update(dt);
   explorer.update(dt, getMovementInput());
   pyrometer.update(dt, time);
+
+  if (!levelComplete && kilns.isAllRegulated()) {
+    levelComplete = true;
+    victoryTitle.textContent = `Level ${currentLevel} Complete!`;
+    victoryStats.textContent = `All kiln zones regulated! Score: ${Math.round(kilns.score)}`;
+    victoryOverlay.classList.remove('hidden');
+  }
 
   cavern.draw(ctx, time);
   kilns.draw(ctx, time);

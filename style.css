@@ -58,6 +58,7 @@ kbd {
 }
 
 .canvas-wrap {
+  position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
   border-radius: 12px;
@@ -65,6 +66,56 @@ kbd {
   border: 2px solid rgba(255, 184, 64, 0.45);
   box-shadow: 0 0 40px rgba(255, 145, 20, 0.18), inset 0 0 24px rgba(0, 0, 0, 0.7);
   background: #120904;
+}
+
+.victory-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(12, 6, 2, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 10;
+}
+
+.victory-overlay.hidden {
+  display: none;
+}
+
+.victory-card {
+  background: linear-gradient(160deg, #3a1d09, #1f0e04);
+  border: 2px solid #ffbf47;
+  border-radius: 12px;
+  padding: 28px 36px;
+  text-align: center;
+  box-shadow: 0 0 32px rgba(255, 175, 40, 0.35);
+}
+
+.victory-card h2 {
+  color: #ffe08a;
+  margin-bottom: 10px;
+  letter-spacing: 0.08em;
+}
+
+.victory-card p {
+  color: #e6c48a;
+  margin-bottom: 20px;
+  font-size: 0.95rem;
+}
+
+#nextLevelBtn {
+  background: linear-gradient(180deg, #ffb838, #d97714);
+  color: #1f0e04;
+  border: none;
+  border-radius: 8px;
+  padding: 10px 24px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+#nextLevelBtn:hover {
+  filter: brightness(1.1);
 }
 
 #gameCanvas {
